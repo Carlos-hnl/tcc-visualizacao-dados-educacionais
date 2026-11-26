@@ -14,6 +14,7 @@ import {
   renderCategoryDotPlot, getLegendItems, getScatterLegendItems, setHighlighted, clearSelection, resetZoom,
 } from './scatter.js';
 import { initComparison, renderSelecionadas, renderOutliers, highlightRow } from './comparison.js';
+import { initCompare, refreshCompare } from './compare.js';
 import { debounce, setLoading, setEmptyState, EMPTY_MESSAGES, fmtN, fmtIdeb } from './ui.js';
 
 const ui = {
@@ -77,6 +78,8 @@ async function boot() {
     initComparison({
       onSelectSchool: (id, uf) => highlightSchool(id, uf),
     });
+
+    initCompare();
   } catch (err) {
     document.getElementById('app-init-overlay').innerHTML =
       `<div style="max-width:420px;text-align:center">Falha ao iniciar mapa/gráficos.<br><br><span style="font-family:var(--font-mono);font-size:11px;color:var(--warn)">${escapeHtml(String(err))}</span></div>`;
@@ -348,6 +351,7 @@ async function refreshScatterAndLevel3() {
   clearSelection();
   lastSelectedRows = [];
   let extremeNote = '';
+  let axisDomainForCompare = null; // repassado ao painel de Comparação (Nível 4) — mesmo domínio de eixo do Nível 2
 
   try {
     if (meta.type === 'continua') {
@@ -367,6 +371,7 @@ async function refreshScatterAndLevel3() {
         // acima de P99 caem na última — os extremos continuam nos cálculos
         // (entram na faixa de borda), só não esticam o domínio inteiro.
         const axisDomain = computeAxisDomain(domRow);
+        axisDomainForCompare = axisDomain;
         const [axisLo, axisHi] = axisDomain;
         if (domRow.p1_x > domRow.min_x || domRow.p99_x < domRow.max_x) {
           extremeNote = 'Valores extremos são agregados nas faixas de borda (percentis 1–99) para preservar a legibilidade da tendência e da densidade; os cálculos usam todos os dados.';
@@ -453,6 +458,7 @@ async function refreshScatterAndLevel3() {
     }
     updateSubtitle(extremeNote);
     await refreshSegmentSummaryPanel();
+    await refreshCompare(state, meta, axisDomainForCompare);
   } catch (err) {
     showErrorBanner('refreshScatterAndLevel3 (scatter)', err);
     setLoading('scatter-loading', false);

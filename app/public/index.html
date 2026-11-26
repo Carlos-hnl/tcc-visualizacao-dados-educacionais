@@ -168,6 +168,34 @@
     <div id="level3-content"></div>
   </section>
 
+  <section class="compare-panel" id="compare-panel" aria-labelledby="compare-title">
+    <div class="panel-header">
+      <div class="panel-icon panel-icon-compare"><i class="ti ti-arrows-left-right" aria-hidden="true"></i></div>
+      <div>
+        <h2 id="compare-title">4. Comparar grupos</h2>
+        <span class="panel-hint">Compare municípios ou UFs lado a lado, com os mesmos filtros e a mesma variável do Nível 2.</span>
+      </div>
+    </div>
+    <div class="compare-controls">
+      <div class="control-field">
+        <label><i class="ti ti-map-pin" aria-hidden="true"></i> Nível geográfico</label>
+        <div class="mode-toggle" id="compare-level-toggle" role="group" aria-label="Nível geográfico da comparação">
+          <button data-level="municipio" class="active" type="button">Município</button>
+          <button data-level="uf" type="button">UF</button>
+        </div>
+      </div>
+      <div class="control-field compare-search-field">
+        <label for="compare-search-input"><i class="ti ti-search" aria-hidden="true"></i> Adicionar grupo (até 4)</label>
+        <div class="compare-search-wrap">
+          <input type="text" id="compare-search-input" placeholder="Digite o nome do município…" autocomplete="off">
+          <div class="compare-suggestions" id="compare-suggestions" hidden></div>
+        </div>
+      </div>
+    </div>
+    <p class="compare-empty-hint" id="compare-empty-hint">Adicione 2 ou mais grupos acima para comparar lado a lado — os cartões usam os mesmos filtros e a mesma variável de análise do Nível 2.</p>
+    <div class="compare-groups" id="compare-groups"></div>
+  </section>
+
 </div>
 
 <div id="tooltip" class="viz-tooltip" role="tooltip"></div>

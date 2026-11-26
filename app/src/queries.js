@@ -12,8 +12,20 @@ function escSqlString(s) {
 // significa "escolas com Ideb válido" (ver critério 18 da revisão) — o
 // default é true; só a consulta que mede "quantas ficaram de fora por falta
 // de Ideb" passa requireIdeb:false deliberadamente.
+// `opts.geo` é usado pelo painel de Comparação (compare.js): substitui por
+// completo o filtro de UF do estado global por um recorte geográfico único
+// de um grupo de comparação — { level: 'uf', uf } ou
+// { level: 'municipio', municipio, uf } (UF junto porque nome de município
+// se repete entre estados, ex. "Bom Jesus"). Os demais filtros (etapa, rede,
+// localização, INSE) continuam vindo do estado global — grupos de
+// comparação têm geografia própria, mas competem sob as mesmas regras.
+function geoClause(geo) {
+  if (geo.level === 'uf') return `sg_uf = '${escSqlString(geo.uf)}'`;
+  return `no_municipio = '${escSqlString(geo.municipio)}' AND sg_uf = '${escSqlString(geo.uf)}'`;
+}
+
 export function buildWhere(state, opts = {}) {
-  const { requireIdeb = true, extraUfFilter = null } = opts;
+  const { requireIdeb = true, extraUfFilter = null, geo = null } = opts;
   const clauses = [];
 
   if (requireIdeb) clauses.push('ideb IS NOT NULL');
@@ -29,10 +41,14 @@ export function buildWhere(state, opts = {}) {
     clauses.push(`localizacao = '${escSqlString(state.localizacao)}'`);
   }
 
-  const ufs = extraUfFilter ?? state.ufs;
-  if (ufs && ufs.size > 0) {
-    const list = [...ufs].map((u) => `'${escSqlString(u)}'`).join(', ');
-    clauses.push(`sg_uf IN (${list})`);
+  if (geo) {
+    clauses.push(geoClause(geo));
+  } else {
+    const ufs = extraUfFilter ?? state.ufs;
+    if (ufs && ufs.size > 0) {
+      const list = [...ufs].map((u) => `'${escSqlString(u)}'`).join(', ');
+      clauses.push(`sg_uf IN (${list})`);
+    }
   }
 
   // INSE — dois modos. "Sem INSE calculado" é uma opção à parte porque
@@ -259,5 +275,75 @@ export function outliersQuery(state, xVar, minX, maxX, limit = 10, nBins = N_BIN
     (SELECT *, 'acima' AS grupo FROM distancias ORDER BY distancia DESC LIMIT ${limit})
     UNION ALL
     (SELECT *, 'abaixo' AS grupo FROM distancias ORDER BY distancia ASC LIMIT ${limit});
+  `;
+}
+
+// ---------------------------------------------------------------------
+// Painel de comparação (compare.js) — mesmo contexto de filtros do estado
+// global (etapa, rede, localização, INSE), mas geografia própria por grupo
+// (UF ou município), pedida pelo orientador ("permitir a comparação entre
+// diferentes conjuntos, por município por ex.").
+// ---------------------------------------------------------------------
+
+// Mesma forma de summaryStatsQuery, só que escopada a um `geo` de grupo em
+// vez do filtro de UF do estado global.
+export function compareSummaryQuery(state, geo) {
+  const where = buildWhere(state, { geo });
+  return `
+    SELECT
+      COUNT(DISTINCT co_entidade) AS n,
+      AVG(ideb) AS ideb_medio,
+      MAX(ideb) AS ideb_max,
+      MIN(ideb) AS ideb_min
+    FROM escolas_v
+    WHERE ${where};
+  `;
+}
+
+// Mesma forma de trendQuery (variável contínua), escopada ao `geo` do grupo.
+// minX/maxX vêm do MESMO domínio P1/P99 usado no Nível 2 para a variável
+// ativa — todos os grupos comparados usam o mesmo domínio de eixo, senão a
+// comparação visual entre cartões não seria justa.
+export function compareTrendQuery(state, geo, xVar, minX, maxX, nBins = 10) {
+  const where = buildWhere(state, { geo });
+  return `
+    SELECT
+      ${binExpr(xVar, minX, maxX, nBins)} AS faixa,
+      AVG(${xVar}) AS x_medio,
+      AVG(ideb) AS ideb_medio,
+      COUNT(DISTINCT co_entidade) AS n
+    FROM escolas_v
+    WHERE ${where} AND ${xVar} IS NOT NULL
+    GROUP BY faixa
+    ORDER BY faixa;
+  `;
+}
+
+// Mesma ideia, para variável de análise BINÁRIA (Possui/Não possui) — duas
+// categorias só, escopadas ao `geo` do grupo.
+export function compareCategoryQuery(state, geo, xVar) {
+  const where = buildWhere(state, { geo });
+  return `
+    SELECT
+      CAST(ROUND(${xVar}) AS INTEGER) AS categoria,
+      AVG(ideb) AS ideb_medio,
+      COUNT(DISTINCT co_entidade) AS n
+    FROM escolas_v
+    WHERE ${where} AND ${xVar} IS NOT NULL
+    GROUP BY categoria
+    ORDER BY categoria;
+  `;
+}
+
+// Autocomplete de município pelo painel de comparação. Não aplica os
+// filtros globais (etapa/rede/etc.) de propósito — é só busca por nome; os
+// filtros entram na hora de consultar os dados do grupo escolhido.
+export function municipioSuggestQuery(prefix, limit = 12) {
+  return `
+    SELECT DISTINCT no_municipio, sg_uf
+    FROM escolas_v
+    WHERE no_municipio ILIKE '${escSqlString(prefix)}%'
+    ORDER BY no_municipio
+    LIMIT ${limit};
   `;
 }
