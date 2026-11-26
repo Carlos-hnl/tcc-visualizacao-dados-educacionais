@@ -831,7 +831,7 @@ export function renderTrend(bins, xLabel, domain) {
 
 // ---------------------------------------------------------------------
 // Strip-plot — variável de análise BINÁRIA. Substitui o boxplot: pontos
-// individuais (jitter) por categoria + marca de mediana + N. A tarefa é
+// individuais (jitter) por categoria + marca de média + N. A tarefa é
 // comparar a distribuição do Ideb entre "possui" e "não possui" sem exigir
 // conhecimento prévio de boxplot (critério 10 da revisão).
 // ---------------------------------------------------------------------
@@ -875,19 +875,25 @@ export function renderStripPlot(points, xLabel, summaryByCat, segmentBy) {
   paintStripPoints(jitterWidth);
   attachHover();
 
-  // Marcas de resumo (mediana + N) por categoria, em SVG por cima do canvas.
+  // Marca de resumo (média + N) por categoria, em SVG por cima do canvas.
+  // Antes era uma barra horizontal grossa na mediana, atravessando a nuvem
+  // de pontos — mesmo sem caixa nem quartil, essa barra larga imitava a
+  // linha central de um boxplot e confundia quem olhava (parecia "um
+  // boxplot faltando a caixa"). Trocado por um ponto na média, a mesma
+  // marca usada no resto do app (stats-row, painel de segmentação) — uma
+  // única convenção visual: resumo de grupo = um ponto na média, nunca caixa
+  // nem barra.
   const summary = g.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
   cats.forEach((cat) => {
     const s = summaryByCat.get(cat);
     if (!s) return;
     const cx = xScale(cat);
-    summary.append('line')
-      .attr('x1', cx - jitterWidth / 2).attr('x2', cx + jitterWidth / 2)
-      .attr('y1', yScale(s.mediana)).attr('y2', yScale(s.mediana))
-      .attr('stroke', '#1b1d1c').attr('stroke-width', 2.5);
+    summary.append('circle')
+      .attr('cx', cx).attr('cy', yScale(s.media)).attr('r', 7)
+      .attr('fill', '#1b1d1c').attr('stroke', '#fff').attr('stroke-width', 1.5);
     summary.append('text').attr('x', cx).attr('y', innerH() + 32).attr('text-anchor', 'middle')
       .style('font-size', '10px').attr('fill', '#83867f')
-      .text(`mediana ${fmtIdeb(s.mediana)} · n=${fmtN(s.n)}`);
+      .text(`média ${fmtIdeb(s.media)} · n=${fmtN(s.n)}`);
   });
 }
 
