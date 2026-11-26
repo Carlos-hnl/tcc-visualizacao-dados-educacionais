@@ -193,7 +193,11 @@ async function refreshGroupCard(g, state, xVarMeta, axisDomain) {
         return;
       }
       const [lo, hi] = axisDomain;
-      const nBins = 10;
+      // Menos faixas que no Nível 2 (lá são 10, com milhares de escolas no
+      // contexto) — grupos de comparação (sobretudo município) costumam ter
+      // só dezenas de escolas, então 10 faixas deixaria metade vazia só por
+      // causa do tamanho da amostra, não por um padrão real nos dados.
+      const nBins = 6;
       const bins = await query(Q.compareTrendQuery(state, geo, xVarMeta.id, lo, hi, nBins));
       renderMiniTrend(svg, bins, g.color, xVarMeta.label, axisDomain, nBins);
     } else {
