@@ -125,8 +125,10 @@ function removeGroup(id) {
 function renderGroups() {
   const container = document.getElementById('compare-groups');
   const emptyHint = document.getElementById('compare-empty-hint');
+  const footnote = document.getElementById('compare-footnote');
   container.innerHTML = '';
   emptyHint.hidden = groups.length > 0;
+  footnote.hidden = groups.length === 0;
   groups.forEach((g) => {
     const card = document.createElement('div');
     card.className = 'compare-card';
