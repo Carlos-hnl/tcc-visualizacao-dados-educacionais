@@ -11,6 +11,7 @@ import * as Q from './queries.js';
 import { initMap, updateMap, setColorDomain, flashUf } from './map.js';
 import {
   initScatter, renderContinuousPoints, renderDensity, renderTrend, renderStripPlot, renderSmallMultiples,
+  renderBinaryDensity, renderBinaryHistogram, getBinaryLegendItems,
   renderCategoryDotPlot, getLegendItems, getScatterLegendItems, setHighlighted, clearSelection, resetZoom,
 } from './scatter.js';
 import { initComparison, renderSelecionadas, renderOutliers, highlightRow } from './comparison.js';
@@ -21,6 +22,7 @@ const ui = {
   xVar: ANALYSIS_VARIABLES[0].id,
   segmentBy: 'nenhuma',
   scatterMode: 'densidade', // 'densidade' (principal) | 'pontos' (secundário) | 'tendencia' (só p/ contínuas)
+  binaryMode: 'pontos', // 'pontos' | 'densidade' | 'histograma' — só p/ variável de análise binária
   level3Mode: 'selecionadas', // 'selecionadas' | 'outliers'
   nBins: 16, // nº de faixas do modo "Ideb médio por faixa" — ajustável pelo usuário
 };
@@ -160,6 +162,14 @@ function wireLevel2Controls() {
     refreshScatterAndLevel3();
   });
 
+  document.getElementById('binary-mode-toggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    ui.binaryMode = btn.dataset.mode;
+    [...e.currentTarget.children].forEach((b) => b.classList.toggle('active', b === btn));
+    refreshScatterAndLevel3();
+  });
+
   document.getElementById('nbins-select').addEventListener('change', (e) => {
     ui.nBins = parseInt(e.target.value, 10);
     refreshScatterAndLevel3();
@@ -188,6 +198,7 @@ function wireLevel2Controls() {
 function updateScatterModeVisibility() {
   const isContinua = currentXMeta()?.type === 'continua';
   document.getElementById('scatter-mode-toggle').style.display = isContinua ? '' : 'none';
+  document.getElementById('binary-mode-field').hidden = isContinua;
   updateModeDependentControls();
 }
 
@@ -257,6 +268,22 @@ function updateLegend(presentValues) {
   `).join('');
 }
 
+// Legenda fixa (Não possui / Possui) para os modos agregados de variável
+// binária (densidade/histograma) — não usa segmentação, então não passa por
+// getScatterLegendItems/computePresentValues como o modo de pontos.
+function updateBinaryLegend() {
+  const el = document.getElementById('scatter-legend');
+  if (!el) return;
+  el.hidden = false;
+  const items = getBinaryLegendItems();
+  el.innerHTML = items.map((it) => `
+    <span class="legend-item">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${shapeSvg(it.shape, it.color)}</svg>
+      ${escapeHtml(it.label)}
+    </span>
+  `).join('');
+}
+
 // Quais categorias de segmentação realmente aparecem no resultado atual —
 // usado pra filtrar a legenda ao estado dos filtros (critério 4 da revisão).
 function computePresentValues(points) {
@@ -289,6 +316,10 @@ function updateSubtitle(extra) {
     } else {
       text = `Ideb médio por faixa de ${meta.label.toLowerCase()}. As faixas agrupam escolas com valores semelhantes da variável selecionada. Não sugere causalidade.`;
     }
+  } else if (ui.binaryMode === 'densidade') {
+    text = `Densidade de Ideb (curva suave) entre escolas com e sem ${meta.label.toLowerCase()}. Cada curva resume a distribuição da categoria — não mostra escolas individuais.`;
+  } else if (ui.binaryMode === 'histograma') {
+    text = `Proporção de escolas por faixa de Ideb, comparando quem tem e quem não tem ${meta.label.toLowerCase()}. As barras mostram porcentagem dentro de cada categoria, não contagem — grupos de tamanhos diferentes ficam comparáveis.`;
   } else {
     text = `Ideb de escolas com e sem ${meta.label.toLowerCase()}. Cada ponto representa uma escola pública no contexto filtrado.`;
   }
@@ -452,8 +483,16 @@ async function refreshScatterAndLevel3() {
           ideb: r.ideb, inse: r.inse_media, seg: r.seg_valor, categoria: r.categoria,
         }));
         const summaryByCat = new Map(summaryRows.map((s) => [s.categoria, s]));
-        renderStripPlot(points, meta.label, summaryByCat, ui.segmentBy);
-        updateLegend(computePresentValues(points));
+        if (ui.binaryMode === 'densidade') {
+          renderBinaryDensity(points, meta.label, summaryByCat);
+          updateBinaryLegend();
+        } else if (ui.binaryMode === 'histograma') {
+          renderBinaryHistogram(points, meta.label, summaryByCat);
+          updateBinaryLegend();
+        } else {
+          renderStripPlot(points, meta.label, summaryByCat, ui.segmentBy);
+          updateLegend(computePresentValues(points));
+        }
       }
     }
     updateSubtitle(extremeNote);

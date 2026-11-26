@@ -113,6 +113,14 @@
             <button data-mode="tendencia"><i class="ti ti-trending-up" aria-hidden="true"></i> Ideb médio por faixa</button>
           </div>
         </div>
+        <div class="control-field" id="binary-mode-field" hidden>
+          <label><i class="ti ti-eye" aria-hidden="true"></i> Modo de visualização</label>
+          <div class="mode-toggle" id="binary-mode-toggle" role="group" aria-label="Modo de exibição (variável binária)">
+            <button data-mode="pontos" class="active"><i class="ti ti-point" aria-hidden="true"></i> Pontos individuais</button>
+            <button data-mode="densidade"><i class="ti ti-chart-line" aria-hidden="true"></i> Curvas de densidade</button>
+            <button data-mode="histograma"><i class="ti ti-chart-bar" aria-hidden="true"></i> Histograma</button>
+          </div>
+        </div>
         <div class="control-field" id="nbins-field" hidden>
           <label for="nbins-select"><i class="ti ti-chart-histogram" aria-hidden="true"></i> Nº de faixas</label>
           <select id="nbins-select">

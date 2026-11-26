@@ -939,6 +939,152 @@ function paintStripPoints(jitterWidth) {
   ctx.restore();
 }
 
+const BINARY_CAT_COLOR = { '0': '#8c9a86', '1': '#3b6fd4' };
+const BINARY_CAT_LABEL = { '0': 'Não possui', '1': 'Possui' };
+
+// Estimativa de densidade por kernel gaussiano (Silverman's rule of thumb
+// pra largura de banda) — mesma ideia de "curva suave" que a LOESS já usa
+// no scatter contínuo, aplicada à distribuição de Ideb de cada categoria.
+function gaussianKDE(values, grid) {
+  const n = values.length;
+  if (n === 0) return grid.map(() => 0);
+  const sd = d3.deviation(values) || 1;
+  const bw = Math.max(0.15, 1.06 * sd * Math.pow(n, -1 / 5));
+  const norm = 1 / (n * bw * Math.sqrt(2 * Math.PI));
+  return grid.map((x) => {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const u = (x - values[i]) / bw;
+      sum += Math.exp(-0.5 * u * u);
+    }
+    return sum * norm;
+  });
+}
+
+function drawBinaryAxes(xLabel, yLabel, x, y, yTickFormat) {
+  const g = svg.append('g');
+  g.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top + innerH()})`)
+    .call(d3.axisBottom(x).ticks(6));
+  g.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`)
+    .call(d3.axisLeft(y).ticks(4).tickFormat(yTickFormat || (() => '')));
+  g.selectAll('.domain, .tick line').attr('stroke', '#b9bab2');
+  g.selectAll('text').attr('fill', '#4d514e').style('font-size', '11px').style('font-family', 'IBM Plex Sans');
+  svg.append('text').attr('x', MARGIN.left + innerW() / 2).attr('y', height - 6)
+    .attr('text-anchor', 'middle').style('font-size', '11px').attr('fill', '#4d514e').text(xLabel);
+  svg.append('text').attr('transform', 'rotate(-90)')
+    .attr('x', -(MARGIN.top + innerH() / 2)).attr('y', 14)
+    .attr('text-anchor', 'middle').style('font-size', '11px').attr('fill', '#4d514e').text(yLabel);
+  return g;
+}
+
+// ---------------------------------------------------------------------
+// Curvas de densidade (KDE) — alternativa ao strip-plot pra variável de
+// análise BINÁRIA (feedback do orientador: "o strip-plot fica confuso pro
+// visualizador" — ver protótipo comparativo). Mesma linguagem visual da
+// LOESS do scatter contínuo: uma linha suave por categoria, sem pontos
+// individuais. Tudo em SVG (sem canvas/quadtree/hover) — não há "qual
+// escola" aqui, só a forma agregada de cada grupo.
+// ---------------------------------------------------------------------
+export function renderBinaryDensity(points, xLabel, summaryByCat) {
+  clearAll();
+  const cats = ['0', '1'];
+  const byCat = { '0': [], '1': [] };
+  points.forEach((p) => { byCat[String(p.categoria)]?.push(p.ideb); });
+
+  const grid = d3.range(0, 10.0001, 10 / 119);
+  const kdeByCat = {};
+  cats.forEach((cat) => { kdeByCat[cat] = gaussianKDE(byCat[cat], grid); });
+  const maxY = Math.max(1e-6, ...cats.flatMap((c) => kdeByCat[c])) * 1.08;
+
+  xScale = d3.scaleLinear().domain([0, 10]).range([0, innerW()]);
+  yScale = d3.scaleLinear().domain([0, maxY]).range([innerH(), 0]);
+  drawBinaryAxes(xLabel, 'Densidade', xScale, yScale);
+
+  const lineGen = d3.line().x((d, i) => xScale(grid[i])).y((d) => yScale(d)).curve(d3.curveBasis);
+  const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
+  cats.forEach((cat) => {
+    if (byCat[cat].length === 0) return;
+    g.append('path').datum(kdeByCat[cat])
+      .attr('fill', 'none').attr('stroke', BINARY_CAT_COLOR[cat]).attr('stroke-width', 2.5)
+      .attr('d', lineGen);
+  });
+
+  cats.forEach((cat) => {
+    const s = summaryByCat.get(cat);
+    if (!s) return;
+    g.append('circle')
+      .attr('cx', xScale(s.media)).attr('cy', innerH()).attr('r', 5)
+      .attr('fill', BINARY_CAT_COLOR[cat]).attr('stroke', '#fff').attr('stroke-width', 1.2);
+  });
+}
+
+// ---------------------------------------------------------------------
+// Histograma pareado normalizado — outra alternativa ao strip-plot pra
+// variável BINÁRIA. Cada barra é a PROPORÇÃO de escolas DENTRO da própria
+// categoria (nunca contagem bruta) — assim um grupo bem menor (ex. 5% das
+// escolas têm elevador) não fica escondido atrás da barra do grupo maior;
+// as duas distribuições somam 100% cada, de forma independente, pra
+// comparar só o formato.
+// ---------------------------------------------------------------------
+export function renderBinaryHistogram(points, xLabel, summaryByCat) {
+  clearAll();
+  const cats = ['0', '1'];
+  const nBins = 20;
+  const edges = d3.range(0, 10.0001, 10 / nBins);
+  const byCat = { '0': [], '1': [] };
+  points.forEach((p) => { byCat[String(p.categoria)]?.push(p.ideb); });
+
+  const propByCat = {};
+  cats.forEach((cat) => {
+    const vals = byCat[cat];
+    const counts = new Array(nBins).fill(0);
+    vals.forEach((v) => {
+      const idx = Math.min(nBins - 1, Math.max(0, Math.floor((v / 10) * nBins)));
+      counts[idx] += 1;
+    });
+    propByCat[cat] = vals.length ? counts.map((c) => c / vals.length) : counts;
+  });
+
+  const maxY = Math.max(1e-6, ...cats.flatMap((c) => propByCat[c])) * 1.12;
+  xScale = d3.scaleLinear().domain([0, 10]).range([0, innerW()]);
+  yScale = d3.scaleLinear().domain([0, maxY]).range([innerH(), 0]);
+  drawBinaryAxes(xLabel, '% de escolas da categoria', xScale, yScale, (d) => `${Math.round(d * 100)}%`);
+
+  const binW = xScale(edges[1]) - xScale(edges[0]);
+  const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
+  cats.forEach((cat, ci) => {
+    const data = propByCat[cat].map((prop, i) => ({ i, prop }));
+    g.selectAll(`.hbar-${cat}`).data(data).join('rect')
+      .attr('class', `hbar-${cat}`)
+      .attr('x', (d) => xScale(edges[d.i]) + (ci === 0 ? 0 : binW / 2))
+      .attr('width', Math.max(1, binW / 2 - 1))
+      .attr('y', (d) => yScale(d.prop))
+      .attr('height', (d) => innerH() - yScale(d.prop))
+      .attr('fill', BINARY_CAT_COLOR[cat]).attr('opacity', 0.85)
+      .on('mousemove', (event, d) => showTooltip(
+        `${BINARY_CAT_LABEL[cat]}<br>Ideb ${fmtDec(edges[d.i], 1)}–${fmtDec(edges[d.i + 1], 1)}: ${(d.prop * 100).toFixed(1)}% (n=${fmtN(byCat[cat].length)})`,
+        event.clientX, event.clientY,
+      ))
+      .on('mouseleave', () => hideTooltip());
+  });
+
+  cats.forEach((cat) => {
+    const s = summaryByCat.get(cat);
+    if (!s) return;
+    g.append('line')
+      .attr('x1', xScale(s.media)).attr('x2', xScale(s.media))
+      .attr('y1', 0).attr('y2', innerH())
+      .attr('stroke', BINARY_CAT_COLOR[cat]).attr('stroke-width', 1.5).attr('stroke-dasharray', '3,3');
+  });
+}
+
+// Legenda fixa (Não possui / Possui) usada pelos modos agregados (densidade
+// e histograma) — eles sempre comparam só as duas categorias da variável
+// binária, nunca a segmentação (rede/localização/INSE) do strip-plot.
+export function getBinaryLegendItems() {
+  return ['0', '1'].map((cat) => ({ label: BINARY_CAT_LABEL[cat], color: BINARY_CAT_COLOR[cat], shape: 'circle' }));
+}
+
 // ---------------------------------------------------------------------
 // Dot-plot comparativo de SEGMENTAÇÃO (rede/localização/classe INSE) — só
 // posição, nunca caixa. Painel pequeno, complementar ao gráfico principal,
