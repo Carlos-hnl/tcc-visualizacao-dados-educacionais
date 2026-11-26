@@ -998,7 +998,9 @@ export function renderBinaryDensity(points, xLabel, summaryByCat) {
 
   xScale = d3.scaleLinear().domain([0, 10]).range([0, innerW()]);
   yScale = d3.scaleLinear().domain([0, maxY]).range([innerH(), 0]);
-  drawBinaryAxes(xLabel, 'Densidade', xScale, yScale);
+  // Eixo X é sempre o Ideb (0-10) — a variável binária (xLabel) não ocupa
+  // posição no eixo, ela é representada pela cor/categoria de cada curva.
+  drawBinaryAxes('Ideb', 'Densidade', xScale, yScale);
 
   const lineGen = d3.line().x((d, i) => xScale(grid[i])).y((d) => yScale(d)).curve(d3.curveBasis);
   const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
@@ -1048,7 +1050,8 @@ export function renderBinaryHistogram(points, xLabel, summaryByCat) {
   const maxY = Math.max(1e-6, ...cats.flatMap((c) => propByCat[c])) * 1.12;
   xScale = d3.scaleLinear().domain([0, 10]).range([0, innerW()]);
   yScale = d3.scaleLinear().domain([0, maxY]).range([innerH(), 0]);
-  drawBinaryAxes(xLabel, '% de escolas da categoria', xScale, yScale, (d) => `${Math.round(d * 100)}%`);
+  // Eixo X é sempre o Ideb (0-10) — ver nota equivalente em renderBinaryDensity.
+  drawBinaryAxes('Ideb', '% de escolas da categoria', xScale, yScale, (d) => `${Math.round(d * 100)}%`);
 
   const binW = xScale(edges[1]) - xScale(edges[0]);
   const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
