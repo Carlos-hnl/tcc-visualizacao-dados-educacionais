@@ -304,18 +304,34 @@ export function compareSummaryQuery(state, geo) {
 // minX/maxX vêm do MESMO domínio P1/P99 usado no Nível 2 para a variável
 // ativa — todos os grupos comparados usam o mesmo domínio de eixo, senão a
 // comparação visual entre cartões não seria justa.
+//
+// LEFT JOIN com generate_series(0, nBins-1): sem isso, cada grupo só devolve
+// as faixas que realmente têm escola, e um grupo pequeno/concentrado (ex. um
+// município) acaba com menos pontos — e em posições diferentes — do que um
+// grupo maior, fazendo os gráficos parecerem ter escalas diferentes mesmo
+// recebendo o mesmo domínio. Com o LEFT JOIN, todo grupo sempre devolve as
+// mesmas `nBins` faixas (0..nBins-1); faixas sem escola voltam com
+// x_medio/ideb_medio nulos, e quem renderiza (compare.js) simplesmente pula
+// esses pontos sem desenhar — mas o eixo X fica igual em todos os cartões.
 export function compareTrendQuery(state, geo, xVar, minX, maxX, nBins = 10) {
   const where = buildWhere(state, { geo });
   return `
-    SELECT
-      ${binExpr(xVar, minX, maxX, nBins)} AS faixa,
-      AVG(${xVar}) AS x_medio,
-      AVG(ideb) AS ideb_medio,
-      COUNT(DISTINCT co_entidade) AS n
-    FROM escolas_v
-    WHERE ${where} AND ${xVar} IS NOT NULL
-    GROUP BY faixa
-    ORDER BY faixa;
+    WITH faixas AS (
+      SELECT UNNEST(generate_series(0, ${nBins - 1})) AS faixa
+    ),
+    agregado AS (
+      SELECT
+        ${binExpr(xVar, minX, maxX, nBins)} AS faixa,
+        AVG(${xVar}) AS x_medio,
+        AVG(ideb) AS ideb_medio,
+        COUNT(DISTINCT co_entidade) AS n
+      FROM escolas_v
+      WHERE ${where} AND ${xVar} IS NOT NULL
+      GROUP BY faixa
+    )
+    SELECT faixas.faixa, agregado.x_medio, agregado.ideb_medio, agregado.n
+    FROM faixas LEFT JOIN agregado USING (faixa)
+    ORDER BY faixas.faixa;
   `;
 }
 

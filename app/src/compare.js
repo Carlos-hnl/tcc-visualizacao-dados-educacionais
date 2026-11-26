@@ -193,8 +193,9 @@ async function refreshGroupCard(g, state, xVarMeta, axisDomain) {
         return;
       }
       const [lo, hi] = axisDomain;
-      const bins = await query(Q.compareTrendQuery(state, geo, xVarMeta.id, lo, hi, 10));
-      renderMiniTrend(svg, bins, g.color, xVarMeta.label);
+      const nBins = 10;
+      const bins = await query(Q.compareTrendQuery(state, geo, xVarMeta.id, lo, hi, nBins));
+      renderMiniTrend(svg, bins, g.color, xVarMeta.label, axisDomain, nBins);
     } else {
       const cats = await query(Q.compareCategoryQuery(state, geo, xVarMeta.id));
       renderMiniBars(svg, cats, g.color, xVarMeta.label);
@@ -206,19 +207,30 @@ async function refreshGroupCard(g, state, xVarMeta, axisDomain) {
 }
 
 // Mini "Ideb médio por faixa" (mesma lógica do Nível 2, versão compacta) —
-// eixo Y sempre 0–10 (escala do Ideb) para os cartões ficarem comparáveis
-// entre si de verdade, não só dentro do próprio grupo.
-function renderMiniTrend(svgEl, bins, color, xLabel) {
+// eixo Y sempre 0–10 (escala do Ideb) e eixo X sempre o MESMO axisDomain
+// compartilhado entre todos os grupos (não o extent dos dados deste grupo),
+// para os cartões ficarem de fato comparáveis entre si.
+//
+// Posição de cada ponto no eixo X vem do CENTRO da faixa (índice do bin),
+// não da média real dos valores ali dentro (x_medio pode ser null numa
+// faixa sem escola, e mesmo quando não é, usar o centro garante que todo
+// grupo tem as mesmas 10 posições possíveis no eixo — só muda quais delas
+// têm ponto desenhado). `d3.line().defined()` pula as faixas vazias,
+// deixando um buraco na linha em vez de inventar um valor.
+function renderMiniTrend(svgEl, bins, color, xLabel, axisDomain, nBins) {
   const svg = d3.select(svgEl);
   svg.selectAll('*').remove();
   const w = 300, h = 160, m = { top: 10, right: 10, bottom: 26, left: 28 };
-  const valid = bins.filter((b) => b.ideb_medio != null && b.x_medio != null);
-  if (!valid.length) {
+  const [lo, hi] = axisDomain;
+  const span = hi > lo ? hi - lo : 1;
+  const binCenter = (faixa) => lo + (faixa + 0.5) / nBins * span;
+
+  if (!bins.some((b) => b.ideb_medio != null)) {
     chartMessage(svgEl, 'Sem dados suficientes para esta variável neste grupo.');
     return;
   }
 
-  const x = d3.scaleLinear().domain(d3.extent(valid, (b) => b.x_medio)).range([m.left, w - m.right]).nice();
+  const x = d3.scaleLinear().domain([lo, hi]).range([m.left, w - m.right]);
   const y = d3.scaleLinear().domain([0, 10]).range([h - m.bottom, m.top]);
 
   svg.append('g').attr('class', 'compare-axis')
@@ -228,10 +240,14 @@ function renderMiniTrend(svgEl, bins, color, xLabel) {
     .attr('transform', `translate(${m.left},0)`)
     .call(d3.axisLeft(y).ticks(4).tickSize(3));
 
-  const line = d3.line().x((b) => x(b.x_medio)).y((b) => y(b.ideb_medio)).curve(d3.curveMonotoneX);
-  svg.append('path').datum(valid).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 2.5).attr('d', line);
-  svg.selectAll('circle').data(valid).join('circle')
-    .attr('cx', (b) => x(b.x_medio)).attr('cy', (b) => y(b.ideb_medio)).attr('r', 3).attr('fill', color);
+  const line = d3.line()
+    .defined((b) => b.ideb_medio != null)
+    .x((b) => x(binCenter(b.faixa)))
+    .y((b) => y(b.ideb_medio))
+    .curve(d3.curveMonotoneX);
+  svg.append('path').datum(bins).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 2.5).attr('d', line);
+  svg.selectAll('circle').data(bins.filter((b) => b.ideb_medio != null)).join('circle')
+    .attr('cx', (b) => x(binCenter(b.faixa))).attr('cy', (b) => y(b.ideb_medio)).attr('r', 3).attr('fill', color);
 
   svg.append('text').attr('x', w - m.right).attr('y', 11).attr('text-anchor', 'end')
     .attr('class', 'compare-chart-label').text(xLabel);
