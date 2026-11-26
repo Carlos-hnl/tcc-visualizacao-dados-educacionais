@@ -704,10 +704,23 @@ button, select, input { font-family: inherit; font-size: inherit; }
 
 /* ---------- Scatter / Canvas ---------- */
 
+/* Altura fixa (não "flex: 1") de propósito: com flex:1 dentro do .panel
+   (coluna flex esticada pela grid), o espaço sobrando pro canvas dependia
+   da altura dos irmãos (legenda, dicas de overplot/brush, resumo de
+   segmentação) que aparecem/somem via atributo `hidden`. Toda vez que um
+   desses elementos mudava de visibilidade, o ResizeObserver em scatter.js
+   detectava a nova altura disponível e redesenhava o gráfico em outro
+   tamanho — o "pulo" de layout reportado pelo orientador. Com altura fixa,
+   o canvas nunca muda de tamanho por causa de conteúdo ao redor.
+   (Em telas estreitas, o painel empilha abaixo do mapa — ver @media.) */
 .scatter-wrap {
   position: relative;
-  flex: 1;
-  min-height: 340px;
+  /* flex: 0 0 480px (não só height) — dentro do .panel (flex coluna), um
+     item flex pode encolher (flex-shrink padrão é 1) mesmo com height fixa
+     se o espaço do painel apertar; "0 0" trava isso, então o canvas não
+     encolhe nem cresce, só o resto do painel que sobra/falta espaço. */
+  flex: 0 0 480px;
+  height: 480px;
 }
 .scatter-wrap canvas, .scatter-wrap svg.overlay {
   position: absolute;
@@ -899,4 +912,5 @@ table.data-table tbody tr.highlighted { background: var(--accent-soft); outline:
   .filter-bar { position: static; }
   .panel, .level3-panel { padding: 16px; }
   .app-header { flex-direction: column; align-items: flex-start; }
+  .scatter-wrap { flex-basis: 360px; height: 360px; }
 }
